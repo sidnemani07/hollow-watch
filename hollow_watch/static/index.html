@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hollow Watch</title>
+<style>
+:root{--bg:#16120f;--panel:#201a15;--line:#3a2f26;--text:#f1e6d4;--mute:#a8987f;--amber:#f0a93a;--ok:#8fbf7a;--warn:#f0a93a;--bad:#e5604d;--deep:#0d0a08}
+@media (prefers-color-scheme:light){:root{--bg:#f6efe2;--panel:#fffaf0;--line:#d9ccb6;--text:#2a2118;--mute:#6f6150;--amber:#a85f00;--ok:#2f6b2a;--warn:#9a5a00;--bad:#b3341f;--deep:#e6d9c0}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:1040px;margin:0 auto;padding:20px 16px 48px}
+h1{font:700 2rem/1.1 Georgia,serif;margin:0 0 4px}h2{font:700 1.2rem/1.2 Georgia,serif;margin:0 0 10px}
+.lead{margin:0 0 16px;color:var(--mute)}
+.bar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:14px}
+button,select,input,textarea{font:inherit;color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:7px 11px}
+button{cursor:pointer}button:hover{border-color:var(--amber)}
+:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+.primary{background:var(--amber);color:#1a1208;border-color:var(--amber);font-weight:600}
+.tabs button[aria-pressed=true]{border-color:var(--amber);color:var(--amber);font-weight:600}
+.clock{margin-left:auto;color:var(--mute);font-variant-numeric:tabular-nums}
+.shaft{border:1px solid var(--line);border-radius:10px;overflow:hidden;margin-bottom:22px}
+.lvl{display:grid;grid-template-columns:140px 1fr 150px 120px;gap:12px;align-items:center;padding:12px 16px;border-bottom:1px solid var(--line)}
+.lvl:last-child{border-bottom:0}.nm span{display:block;color:var(--mute);font-size:.85rem}
+.lvl svg{width:100%;height:44px}
+.val small{display:block;color:var(--mute)}
+.badge{display:inline-block;padding:3px 10px;border-radius:99px;font-weight:600;font-size:.85rem;border:1.5px solid currentColor}
+.s-Stable{color:var(--ok)}.s-Watch,.s-Warning{color:var(--warn)}.s-Imminent{color:var(--bad)}
+.s-Failed{background:var(--bad);color:#fff;border-color:var(--bad)}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px}
+.alert{border-left:4px solid var(--warn);padding:6px 10px;margin:0 0 8px}
+.alert.bad{border-color:var(--bad)}.alert time{display:block;color:var(--mute);font-size:.8rem}
+.empty{color:var(--mute)}
+form,.row{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}form input{flex:1 1 110px}
+.fam{display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:9px 0;border-bottom:1px solid var(--line)}
+.who{flex:1 1 140px}.who span{display:block;color:var(--mute);font-size:.85rem}
+.safe{color:var(--ok)}.help{color:var(--bad)}.risk{color:var(--bad)!important}
+textarea{width:100%;height:60px;font:13px ui-monospace,monospace}
+@media(max-width:760px){.lvl{grid-template-columns:1fr 1fr}.lvl svg{grid-column:1/-1;order:3}.cols{grid-template-columns:1fr}.clock{margin-left:0}}
+</style></head><body><main>
+<h1>Hollow Watch</h1>
+<p class="lead">Early warning for power, air and heat failures, with offline family check-ins. Runs on this computer only.</p>
+
+<div class="bar">
+  <button class="primary" id="demo">Run demo: plant fails on Level 5</button>
+  <button id="restore">Restore all systems</button>
+  <label>Fault <select id="fl" aria-label="Level"></select>
+  <select id="fm" aria-label="System"><option value="power">power</option><option value="oxygen">oxygen</option><option value="heat">heat</option></select></label>
+  <button id="fgo">Start fault</button>
+  <label>Speed <select id="sp"><option value="1">1x</option><option value="2">2x</option><option value="5">5x</option><option value="10">10x</option></select></label>
+  <span class="clock" id="clock"></span>
+</div>
+<div class="bar tabs" role="group" aria-label="System to chart">
+  <button data-m="power" aria-pressed="true">Power</button><button data-m="oxygen" aria-pressed="false">Oxygen</button><button data-m="heat" aria-pressed="false">Heat</button>
+</div>
+<section class="shaft" id="shaft"></section>
+
+<div class="cols">
+  <section class="card"><h2>Warnings</h2><div id="alerts"></div></section>
+  <section class="card"><h2>Family check-in</h2>
+    <form id="add"><input id="pn" placeholder="Name" aria-label="Name" maxlength="30" required><select id="pl" aria-label="Their level"></select><button>Add person</button></form>
+    <div id="fam"></div>
+    <h2 style="margin-top:16px;font-size:1rem">Share without a network</h2>
+    <div class="row"><button id="exp">Make my code</button><button id="imp">Import code</button></div>
+    <textarea id="code" aria-label="Check-in code" placeholder="Your code appears here. Paste a code from someone else to import it."></textarea>
+  </section>
+</div>
+</main>
+<script>
+var cur="power",S=null,RANGE={power:[0,100],oxygen:[14,22],heat:[59,113]};
+function $(i){return document.getElementById(i)}
+function esc(s){return String(s).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]})}
+function api(path,body){return fetch(path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body||{})}).then(function(r){return r.json()})}
+function spark(m){
+ var w=300,h=44,r=RANGE[cur],y=function(v){return h-Math.min(1,Math.max(0,(v-r[0])/(r[1]-r[0])))*h};
+ var pts=m.hist.map(function(v,i){return (i/(m.hist.length-1)*w).toFixed(1)+","+y(v).toFixed(1)}).join(" ");
+ return '<svg viewBox="0 0 '+w+' '+h+'" preserveAspectRatio="none" role="img" aria-label="'+cur+' trend"><line x1="0" x2="'+w+'" y1="'+y(m.limit)+'" y2="'+y(m.limit)+'" stroke="var(--bad)" stroke-dasharray="4 4" opacity=".6"/><polyline fill="none" stroke="var(--amber)" stroke-width="2" points="'+pts+'"/></svg>'}
+function render(){
+ if(!S)return;
+ $("clock").textContent="Simulated time "+String(Math.floor(S.minute/60)).padStart(2,"0")+"h "+String(S.minute%60).padStart(2,"0")+"m";
+ $("shaft").innerHTML=S.levels.map(function(l,i){
+  var m=l.metrics[cur],tint="color-mix(in srgb,var(--deep) "+(i*14)+"%,var(--panel))";
+  var note=m.status==="Failed"?cur+" has failed":(m.eta!==null?cur+" fails in ~"+m.eta+" min":"no trend of concern");
+  return '<div class="lvl" style="background:'+tint+'"><div class="nm"><b>Level '+l.n+'</b><span>'+esc(l.name)+'</span></div>'+spark(m)+
+  '<div class="val">'+m.value+m.unit+'<small>'+note+'</small></div>'+
+  '<div><span class="badge s-'+l.status+'">'+l.status+'</span>'+(l.status!=="Stable"?'<small style="display:block;color:var(--mute)">'+l.worst_metric+'</small>':'')+'</div></div>'}).join("");
+ $("alerts").innerHTML=S.alerts.length?S.alerts.map(function(a){return '<div class="alert'+(a.status==="Imminent"||a.status==="Failed"?" bad":"")+'"><time>Minute '+a.minute+' · '+a.status+'</time>'+esc(a.text)+'</div>'}).join(""):'<p class="empty">All levels stable. Warnings appear here with advice.</p>';
+ $("fam").innerHTML=S.people.length?S.people.map(function(p){
+  var t=p.state==="safe"?"Safe":p.state==="help"?"Needs help":"Not checked in",c=p.state==="safe"?"safe":p.state==="help"?"help":"";
+  var n=esc(p.name);
+  return '<div class="fam"><div class="who"><b>'+n+'</b><span>Level '+p.level+' · <span class="'+c+'" style="display:inline">'+t+(p.state!=="unknown"?" · minute "+p.minute:"")+'</span></span>'+(p.at_risk?'<span class="risk">Level '+p.level+' is at risk. Ask '+n+' to check in.</span>':'')+'</div>'+
+  '<button data-a="safe" data-n="'+n+'">I’m safe</button><button data-a="help" data-n="'+n+'">Need help</button><button data-a="remove" data-n="'+n+'" aria-label="Remove '+n+'">Remove</button></div>'}).join(""):'<p class="empty">Add family and friends, then mark them safe or in need of help.</p>'}
+function poll(){fetch("/api/state").then(function(r){return r.json()}).then(function(s){S=s;render()}).catch(function(){})}
+var opts="";for(var i=1;i<=6;i++)opts+='<option value="'+i+'">Level '+i+'</option>';
+$("fl").innerHTML=opts;$("pl").innerHTML=opts;$("fl").value="5";
+$("demo").onclick=function(){api("/api/fault",{level:5,metric:"power"})};
+$("fgo").onclick=function(){api("/api/fault",{level:+$("fl").value,metric:$("fm").value})};
+$("restore").onclick=function(){api("/api/restore")};
+$("sp").onchange=function(){api("/api/speed",{speed:+$("sp").value})};
+document.querySelectorAll(".tabs button").forEach(function(b){b.onclick=function(){cur=b.dataset.m;document.querySelectorAll(".tabs button").forEach(function(x){x.setAttribute("aria-pressed",x===b)});render()}});
+$("add").onsubmit=function(e){e.preventDefault();var n=$("pn").value.trim();if(!n)return;api("/api/people",{action:"add",name:n,level:+$("pl").value}).then(function(){$("pn").value="";poll()})};
+$("fam").onclick=function(e){var b=e.target.closest("button");if(!b)return;var a=b.dataset.a;api("/api/people",a==="remove"?{action:"remove",name:b.dataset.n}:{action:"state",name:b.dataset.n,state:a}).then(poll)};
+$("exp").onclick=function(){fetch("/api/export").then(function(r){return r.json()}).then(function(d){$("code").value=d.code;$("code").select()})};
+$("imp").onclick=function(){api("/api/people",{action:"import",code:$("code").value.trim()}).then(function(r){if(r.error)alert("That code isn’t valid.");else{$("code").value="";poll()}})};
+poll();setInterval(poll,700);
+</script></body></html>

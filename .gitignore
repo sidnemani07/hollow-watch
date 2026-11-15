@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+readings.csv
+checkins.json
+dist/
+build/
+*.spec
+.DS_Store
