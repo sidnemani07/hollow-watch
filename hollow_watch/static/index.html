@@ -89,17 +89,17 @@ function render(){
   var n=esc(p.name);
   return '<div class="fam"><div class="who"><b>'+n+'</b><span>Level '+p.level+' · <span class="'+c+'" style="display:inline">'+t+(p.state!=="unknown"?" · minute "+p.minute:"")+'</span></span>'+(p.at_risk?'<span class="risk">Level '+p.level+' is at risk. Ask '+n+' to check in.</span>':'')+'</div>'+
   '<button data-a="safe" data-n="'+n+'">I’m safe</button><button data-a="help" data-n="'+n+'">Need help</button><button data-a="remove" data-n="'+n+'" aria-label="Remove '+n+'">Remove</button></div>'}).join(""):'<p class="empty">Add family and friends, then mark them safe or in need of help.</p>'}
-function poll(){fetch("/api/state").then(function(r){return r.json()}).then(function(s){S=s;render()}).catch(function(){})}
+function poll(){fetch("api/state").then(function(r){return r.json()}).then(function(s){S=s;render()}).catch(function(){})}
 var opts="";for(var i=1;i<=6;i++)opts+='<option value="'+i+'">Level '+i+'</option>';
 $("fl").innerHTML=opts;$("pl").innerHTML=opts;$("fl").value="5";
-$("demo").onclick=function(){api("/api/fault",{level:5,metric:"power"})};
-$("fgo").onclick=function(){api("/api/fault",{level:+$("fl").value,metric:$("fm").value})};
-$("restore").onclick=function(){api("/api/restore")};
-$("sp").onchange=function(){api("/api/speed",{speed:+$("sp").value})};
+$("demo").onclick=function(){api("api/fault",{level:5,metric:"power"})};
+$("fgo").onclick=function(){api("api/fault",{level:+$("fl").value,metric:$("fm").value})};
+$("restore").onclick=function(){api("api/restore")};
+$("sp").onchange=function(){api("api/speed",{speed:+$("sp").value})};
 document.querySelectorAll(".tabs button").forEach(function(b){b.onclick=function(){cur=b.dataset.m;document.querySelectorAll(".tabs button").forEach(function(x){x.setAttribute("aria-pressed",x===b)});render()}});
-$("add").onsubmit=function(e){e.preventDefault();var n=$("pn").value.trim();if(!n)return;api("/api/people",{action:"add",name:n,level:+$("pl").value}).then(function(){$("pn").value="";poll()})};
-$("fam").onclick=function(e){var b=e.target.closest("button");if(!b)return;var a=b.dataset.a;api("/api/people",a==="remove"?{action:"remove",name:b.dataset.n}:{action:"state",name:b.dataset.n,state:a}).then(poll)};
-$("exp").onclick=function(){fetch("/api/export").then(function(r){return r.json()}).then(function(d){$("code").value=d.code;$("code").select()})};
-$("imp").onclick=function(){api("/api/people",{action:"import",code:$("code").value.trim()}).then(function(r){if(r.error)alert("That code isn’t valid.");else{$("code").value="";poll()}})};
+$("add").onsubmit=function(e){e.preventDefault();var n=$("pn").value.trim();if(!n)return;api("api/people",{action:"add",name:n,level:+$("pl").value}).then(function(){$("pn").value="";poll()})};
+$("fam").onclick=function(e){var b=e.target.closest("button");if(!b)return;var a=b.dataset.a;api("api/people",a==="remove"?{action:"remove",name:b.dataset.n}:{action:"state",name:b.dataset.n,state:a}).then(poll)};
+$("exp").onclick=function(){fetch("api/export").then(function(r){return r.json()}).then(function(d){$("code").value=d.code;$("code").select()})};
+$("imp").onclick=function(){api("api/people",{action:"import",code:$("code").value.trim()}).then(function(r){if(r.error)alert("That code isn’t valid.");else{$("code").value="";poll()}})};
 poll();setInterval(poll,700);
 </script></body></html>
