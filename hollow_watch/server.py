@@ -213,7 +213,12 @@ def make_handler(app, hosts=None, sessions=None):
         def _host_ok(self):
             port = self.server.server_address[1]
             host = self.headers.get("Host", "")
-            return host in (f"127.0.0.1:{port}", f"localhost:{port}") or host in hosts
+            if host in (f"127.0.0.1:{port}", f"localhost:{port}"):
+                return True
+            name = host.lower().split(":")[0]
+            # Hosted mode: also accept Railway's own *.up.railway.app address,
+            # because RAILWAY_PUBLIC_DOMAIN is unset if the domain was made after deploy.
+            return name in hosts or (sessions is not None and name.endswith(".up.railway.app"))
 
         def do_GET(self):
             if not self._host_ok():

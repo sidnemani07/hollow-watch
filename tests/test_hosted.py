@@ -59,6 +59,11 @@ class HostedTests(unittest.TestCase):
             self.visitor()
         self.assertLessEqual(len(self.sessions.apps), 3)
 
+    def test_railway_domain_allowed(self):
+        self.assertEqual(self.call("/healthz", host="hollow-watch-production.up.railway.app")[0], 200)
+        self.assertEqual(self.call("/healthz", host="Hollow-Watch-Production.UP.railway.app:443")[0], 200)
+        self.assertEqual(self.call("/healthz", host="up.railway.app.evil.com")[0], 403)
+
     def test_healthcheck(self):
         self.assertEqual(self.call("/healthz")[0], 200)
 
