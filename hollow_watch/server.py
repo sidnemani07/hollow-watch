@@ -5,6 +5,8 @@ and POSTs must be same-origin JSON, which blocks other web pages (and DNS
 rebinding) from driving the app.
 """
 import json
+import os
+import secrets
 import threading
 import time
 import webbrowser
@@ -24,14 +26,31 @@ MAX_BODY = 20_000
 
 class App:
     def __init__(self, data_dir=DATA_DIR, seed=None):
+        """data_dir=None keeps check-ins in memory only (used for the hosted demo)."""
         self.lock = threading.Lock()
         self.sim = Simulator(seed=seed)
         self.alerts, self.seen, self.speed = [], {}, 1
-        data_dir.mkdir(parents=True, exist_ok=True)
-        self.checkin_path = data_dir / "checkins.json"
-        self.people = checkin.load(self.checkin_path)
+        if data_dir is None:
+            self.checkin_path, self.people = None, []
+        else:
+            data_dir.mkdir(parents=True, exist_ok=True)
+            self.checkin_path = data_dir / "checkins.json"
+            self.people = checkin.load(self.checkin_path)
         for _ in range(30):                      # warm-up history
             self.sim.step()
+        self.last_seen = time.monotonic()
+
+    def catch_up(self, max_steps=600):
+        """Hosted mode: advance the clock for the real time since the last request,
+        instead of running one background thread per visitor."""
+        now = time.monotonic()
+        steps = min(int((now - self.last_seen) * self.speed), max_steps)
+        if steps:
+            self.last_seen += steps / self.speed
+            for _ in range(steps):
+                self.tick()
+        if now - self.last_seen > 5:             # visitor was away; don't replay hours
+            self.last_seen = now
 
     def tick(self):
         with self.lock:
@@ -119,21 +138,70 @@ class App:
                 self.people += [p for p in incoming if p["name"].lower() not in known]
             else:
                 raise ValueError("bad action")
-            checkin.save(self.checkin_path, self.people)
+            if self.checkin_path is not None:
+                checkin.save(self.checkin_path, self.people)
 
     def export(self):
         with self.lock:
             return checkin.export_code(self.people)
 
 
-def make_handler(app):
+class Sessions:
+    """Hosted mode: every visitor gets a private simulation, keyed by a cookie.
+    Old sessions expire, and the total is capped so memory stays bounded."""
+
+    def __init__(self, max_sessions=200, idle_seconds=1800):
+        self.lock = threading.Lock()
+        self.apps = {}
+        self.max_sessions, self.idle = max_sessions, idle_seconds
+
+    def get(self, sid):
+        """Return (sid, app, is_new)."""
+        with self.lock:
+            now = time.monotonic()
+            for k in [k for k, a in self.apps.items() if now - a.last_seen > self.idle]:
+                del self.apps[k]
+            if sid in self.apps:
+                return sid, self.apps[sid], False
+            if len(self.apps) >= self.max_sessions:   # drop the oldest visitor
+                del self.apps[min(self.apps, key=lambda k: self.apps[k].last_seen)]
+            sid = secrets.token_urlsafe(16)
+            self.apps[sid] = App(data_dir=None)
+            return sid, self.apps[sid], True
+
+
+COOKIE = "hw_sid"
+
+
+def make_handler(app, hosts=None, sessions=None):
+    """hosts: extra Host header values to accept (the public domain when hosted).
+    sessions: a Sessions object for hosted mode; then `app` is ignored."""
+    hosts = set(hosts or ())
+
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *a):
             pass
 
+        def _app(self):
+            if sessions is None:
+                self._new_sid = None
+                return app
+            sid = None
+            for part in self.headers.get("Cookie", "").split(";"):
+                k, _, v = part.strip().partition("=")
+                if k == COOKIE:
+                    sid = v
+            sid, a, new = sessions.get(sid)
+            self._new_sid = sid if new else None
+            a.catch_up()
+            a.last_seen = max(a.last_seen, time.monotonic() - 5)
+            return a
+
         def _send(self, code, body, ctype="application/json"):
             data = body if isinstance(body, bytes) else json.dumps(body).encode()
             self.send_response(code)
+            if getattr(self, "_new_sid", None):
+                self.send_header("Set-Cookie", f"{COOKIE}={self._new_sid}; Path=/; HttpOnly; Secure; SameSite=Lax")
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(data)))
             self.send_header("Cache-Control", "no-store")
@@ -144,11 +212,15 @@ def make_handler(app):
 
         def _host_ok(self):
             port = self.server.server_address[1]
-            return self.headers.get("Host", "") in (f"127.0.0.1:{port}", f"localhost:{port}")
+            host = self.headers.get("Host", "")
+            return host in (f"127.0.0.1:{port}", f"localhost:{port}") or host in hosts
 
         def do_GET(self):
             if not self._host_ok():
                 return self._send(403, {"error": "bad host"})
+            if self.path == "/healthz":
+                return self._send(200, {"ok": True})
+            app = self._app()
             if self.path == "/":
                 return self._send(200, (STATIC / "index.html").read_bytes(), "text/html; charset=utf-8")
             if self.path == "/api/state":
@@ -161,7 +233,8 @@ def make_handler(app):
             if not self._host_ok():
                 return self._send(403, {"error": "bad host"})
             origin = self.headers.get("Origin")
-            if origin and origin != f"http://{self.headers.get('Host')}":
+            host = self.headers.get("Host")
+            if origin and origin not in (f"http://{host}", f"https://{host}"):
                 return self._send(403, {"error": "bad origin"})
             if not self.headers.get("Content-Type", "").startswith("application/json"):
                 return self._send(415, {"error": "json only"})
@@ -172,6 +245,7 @@ def make_handler(app):
                 body = json.loads(self.rfile.read(n) or b"{}")
                 if not isinstance(body, dict):
                     raise ValueError("body must be an object")
+                app = self._app()
                 if self.path == "/api/fault":
                     app.fault(body.get("level"), body.get("metric"))
                 elif self.path == "/api/restore":
@@ -203,5 +277,16 @@ def serve(port=8765, open_browser=True):
         httpd.serve_forever()
     except KeyboardInterrupt:
         print("\nStopped.")
+    finally:
+        httpd.server_close()
+
+
+def serve_hosted(port, hosts):
+    """Public demo mode (Railway). Listens on all interfaces, accepts only the
+    given public host names, and gives each visitor a private simulation."""
+    httpd = ThreadingHTTPServer(("0.0.0.0", port), make_handler(None, hosts=hosts, sessions=Sessions()))
+    print(f"Hollow Watch (hosted) on port {port}, hosts: {sorted(hosts)}")
+    try:
+        httpd.serve_forever()
     finally:
         httpd.server_close()
