@@ -14,6 +14,7 @@ def hosted_hosts():
     names = [os.environ.get("RAILWAY_PUBLIC_DOMAIN", "")]
     names += os.environ.get("PUBLIC_HOSTS", "").split(",")
     names.append("healthcheck.railway.app")       # Railway's deploy health check
+    names.append("hollow-watch.sidnemani.com")    # portfolio subdomain
     return {n.strip().lower() for n in names if n.strip()}
 
 
