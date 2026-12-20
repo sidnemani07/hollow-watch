@@ -20,6 +20,19 @@ The app listens on 127.0.0.1 only. It rejects foreign Host/Origin headers and
 non-JSON POSTs, and validates every input, so other web pages can't drive it.
 Check-ins are saved in `~/.hollow_watch/checkins.json`.
 
+## Hosted demo (Railway)
+When the `PORT` environment variable is set (Railway sets it), `app.py` runs in
+hosted mode instead:
+
+- It listens on all interfaces and accepts only the Railway domain
+  (`RAILWAY_PUBLIC_DOMAIN`) plus any hosts in `PUBLIC_HOSTS` (comma-separated).
+- Each visitor gets their own private, in-memory session (an HttpOnly cookie).
+  Nothing is written to disk, and idle sessions are removed after 30 minutes.
+- `/healthz` returns 200 for Railway's health check.
+
+The `Dockerfile` and `railway.json` define the deploy. GitHub Actions runs the
+tests on each push, and Railway deploys only commits that pass.
+
 ## Command-line tools
     python -m hollow_watch demo                       # power fails on Level 5
     python -m hollow_watch demo --level 6 --metric oxygen --rate 0.08
