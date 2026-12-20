@@ -218,7 +218,8 @@ def make_handler(app, hosts=None, sessions=None):
             name = host.lower().split(":")[0]
             # Hosted mode: also accept Railway's own *.up.railway.app address,
             # because RAILWAY_PUBLIC_DOMAIN is unset if the domain was made after deploy.
-            return name in hosts or (sessions is not None and name.endswith(".up.railway.app"))
+            # (.railway.internal: requests from the sidnemani.com router over Railway's private network)
+            return name in hosts or (sessions is not None and name.endswith((".up.railway.app", ".railway.internal")))
 
         def do_GET(self):
             if not self._host_ok():
